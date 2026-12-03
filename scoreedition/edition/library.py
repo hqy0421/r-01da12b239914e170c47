@@ -22,6 +22,7 @@ class LibraryRow:
     print_range: tuple[str, str] | None
     behind_working: bool
     changed_measures: int
+    cuts: int
 
 
 def released_inventory(project):
@@ -51,6 +52,7 @@ def released_inventory(project):
             behind_working=not current_revision,
             changed_measures=(difference.altered + difference.new_measures + difference.removed_measures
                               if difference else 0),
+            cuts=len(release.cuts),
         ))
     return tuple(rows)
 

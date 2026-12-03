@@ -57,6 +57,7 @@ class Release:
     voice: str
     semitones: int
     expanded: bool
+    cuts: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -193,6 +194,7 @@ def _write_score(score):
 
 
 def load_project(path):
+    from ..playback.cuts import plan_cuts
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if data["format"] != 1:
         raise ValueError("Unsupported ScoreEdition project format.")
@@ -204,7 +206,7 @@ def load_project(path):
         revisions.append(Revision(raw["id"], previous, raw["note"], _read_score(raw["score"])))
     if not revisions:
         raise ValueError("A project must contain a source revision.")
-    releases = tuple(Release(**raw) for raw in data["releases"])
+    releases = tuple(_read_release(raw) for raw in data["releases"])
     if len({release.name for release in releases}) != len(releases):
         raise ValueError("Release names must be distinct.")
     project = Project(tuple(revisions), releases)
@@ -214,11 +216,34 @@ def load_project(path):
             raise ValueError("Release has an invalid name or voice.")
         if type(release.expanded) is not bool or type(release.semitones) is not int or not -24 <= release.semitones <= 24:
             raise ValueError("Release has an invalid projection.")
+        if type(release.cuts) is not tuple:
+            raise ValueError("Release cuts must be a list.")
+        if release.cuts and not release.expanded:
+            raise ValueError("A performance cut requires the part to be in performed order.")
+        plan_cuts(score, release.cuts)  # raises if a cut is unplayable or references a bad bar
         voice = score.voices.index(release.voice)
         for measure in score.measures:
             for event in measure.lines[voice]:
                 transpose(event, release.semitones)
     return project
+
+
+def _read_release(raw):
+    fields = dict(raw)
+    cuts = tuple(_read_cut(entry) for entry in fields.pop("cuts", ()))
+    return Release(**fields, cuts=cuts)
+
+
+def _read_cut(raw):
+    from ..playback.cuts import Cut
+    if not isinstance(raw, dict) or not {"name", "first_label", "last_label"} <= set(raw):
+        raise ValueError("Each cut needs a name, first_label and last_label.")
+    return Cut(str(raw["name"]), str(raw["first_label"]), str(raw["last_label"]), raw.get("pass_no"))
+
+
+def _write_cut(cut):
+    return {"name": cut.name, "first_label": cut.first_label,
+            "last_label": cut.last_label, "pass_no": cut.pass_no}
 
 
 def atomic_write(path, text):
@@ -242,6 +267,17 @@ def save_project(project, path):
             {"id": r.id, "parent": r.parent, "note": r.note, "score": _write_score(r.score)}
             for r in project.revisions
         ],
-        "releases": [vars(release) for release in project.releases],
+        "releases": [_write_release(release) for release in project.releases],
     }
     atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def _write_release(release):
+    return {
+        "name": release.name,
+        "revision": release.revision,
+        "voice": release.voice,
+        "semitones": release.semitones,
+        "expanded": release.expanded,
+        "cuts": [_write_cut(cut) for cut in release.cuts],
+    }

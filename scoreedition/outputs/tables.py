@@ -60,11 +60,11 @@ def source_table(revision_id, rows):
 def releases_table(rows):
     columns = ("release", "revision", "title", "voice", "part_order", "semitones", "measures",
                "sounding_quarter_beats", "low_pitch", "high_pitch", "relation_to_working", "affected_measures",
-               "editorial_note")
+               "cuts", "editorial_note")
     records = ((row.release.name, row.revision, row.title, row.voice, "performed" if row.performed else "written",
                 row.shift, row.measure_count, row.sounding_beats,
                 *(row.print_range or (None, None)), "previous" if row.behind_working else "current",
-                row.changed_measures, row.note) for row in rows)
+                row.changed_measures, row.cuts, row.note) for row in rows)
     return csv_text(columns, records)
 
 

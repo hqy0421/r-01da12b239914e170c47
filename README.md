@@ -26,6 +26,18 @@ The desktop workflow test skips when Tk or a display is unavailable. On a headle
 
 The baseline supports independent monophonic voice lines, unpitched rests, a treble staff, straight semitone shifts and written or performed single-part export. Voice names identify musical lines. A selected transposition changes the written notes in that part. Print SVG and the desktop canvas use the same measure drawing data.
 
+## Performance cuts (演出删节版)
+
+A performance cut keeps the full working score while producing a separate, shortened edition that can be rehearsed directly. Cuts are defined on the **performed** route, so they can address one alternate ending without touching the other.
+
+1. Switch the part to **Performed order**, then open **Review → Performance cuts…**.
+2. Enter cuts as `first:last[:pass][=name]`, comma separated, for example `3:3:1=Skip first ending` or `5:6:1`. A label range without a pass applies to every pass; the pass number selects one pass of a repeat. **Apply cuts** previews the route.
+3. The table marks every original occurrence as **Played** or **Cut** and prints the jump-from and rejoin landmarks, including rehearsal marks, on the bars where the route leaves and rejoins the written score. Use **Save cut route CSV…** for a standalone route sheet.
+4. **Use these cuts when publishing** arms the part; **Publish…** then signs an immutable cut edition. The full route stays visible in the side list with cut rows marked `— cut`, so the actual route and the original score can be compared at a glance.
+
+Cut safety follows the repeat structure. Cutting the first ending while the shared body and second ending stay is allowed; cutting only the exiting (last) ending is rejected because it is the only path to the junction bar — cut all of a repeat's endings together to collapse it into one forward jump, or keep its last ending. A cut that simply ends the piece needs no rejoin bar. Invalid or unplayable cuts are reported before anything is signed.
+
+Cut editions are ordinary signed releases: they open independently from the edition selector, export MusicXML and print HTML with the jump/rejoin captions, drive the rehearsal guide, WAV, cue CSV and MIDI along the shortened route, and appear in the signed-edition library and rehearsal bundles. Because each release stores its own cut definitions against its signed revision, later corrections to the working score never change an edition already sent to the players.
 
 ## Editorial tools
 

@@ -6,6 +6,7 @@ from xml.etree import ElementTree as ET
 
 from ..model import atomic_write, repeat_positions
 from ..notation import DURATIONS, pitch_parts, staff_offset, written_accidentals
+from ..playback.cuts import points_at
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,8 @@ def layout_bars(part):
         if any(item[0] == "repeat" for item in right.get(index, ())):
             time += "   repeat back"
         shapes.append(("text", 10, 35, time))
+        for point in points_at(part.cut_points, index):
+            shapes.append(("cuttext", 10, staff_base + 24, point.caption()))
         for offset in range(0, 9, 2):
             y = staff_base - offset * 4
             shapes.append(("line", 10, y, width - 10, y))
@@ -83,7 +86,8 @@ def layout_bars(part):
             if dotted:
                 shapes.append(("text", x + 8, y + 2, "·"))
         low = max(0, -min(notes, default=0) * 4)
-        bars.append(Bar(width, tuple(shapes + [("extent", staff_base + low + 26)])))
+        cut_room = 22 if points_at(part.cut_points, index) else 0
+        bars.append(Bar(width, tuple(shapes + [("extent", staff_base + low + 26 + cut_room)])))
     return tuple(bars)
 
 
@@ -92,6 +96,9 @@ def _svg_shape(shape):
     if kind == "text":
         x, y, label = values
         return f'<text x="{x}" y="{y}">{escape(label)}</text>'
+    if kind == "cuttext":
+        x, y, label = values
+        return f'<text x="{x}" y="{y}" class="cut">{escape(label)}</text>'
     if kind == "line":
         x, y, x2, y2 = values
         return f'<line x1="{x}" y1="{y}" x2="{x2}" y2="{y2}"/>'
@@ -105,6 +112,10 @@ def print_html(part):
     voice = escape(part.voice)
     revision = escape(part.revision.id)
     mode = "Performed order" if part.expanded else "Written order"
+    if part.cuts:
+        cut_summary = " · cuts: " + escape(", ".join(cut.range_text() for cut in part.cuts))
+    else:
+        cut_summary = ""
     bars = []
     for bar in layout_bars(part):
         extent = bar.shapes[-1][1]
@@ -120,10 +131,11 @@ section {{ display: flex; flex-wrap: wrap; align-items: flex-start }}
 svg {{ max-width: 100%; height: auto; break-inside: avoid }}
 svg line, svg ellipse {{ stroke: currentColor }}
 svg text {{ font: 12px system-ui }}
+svg text.cut {{ font-weight: 700; fill: #8a3b2e }}
 @media print {{ body {{ margin: 0 }} }}
 </style>
 <h1>{title} — {voice}</h1>
-<p>{mode} · shift {part.semitones:+d} semitones · revision {revision}</p>
+<p>{mode} · shift {part.semitones:+d} semitones · revision {revision}{cut_summary}</p>
 <section>{"".join(bars)}</section></html>
 """
 
@@ -154,6 +166,9 @@ def musicxml(part):
     miscellaneous = _node(identification, "miscellaneous")
     _node(miscellaneous, "miscellaneous-field", part.revision.id, name="source-revision")
     _node(miscellaneous, "miscellaneous-field", part.semitones, name="written-semitone-shift")
+    if part.cuts:
+        _node(miscellaneous, "miscellaneous-field",
+              "; ".join(cut.range_text() for cut in part.cuts), name="performance-cuts")
     part_list = _node(root, "part-list")
     _node(_node(part_list, "score-part", id="P1"), "part-name", part.voice)
     xml_part = _node(root, "part", id="P1")
@@ -188,6 +203,10 @@ def musicxml(part):
                 _node(direction_type, "words", f"Tempo {part.revision.score.tempo}")
             if index == 0:
                 _node(direction, "sound", tempo=part.revision.score.tempo)
+        for point in points_at(part.cut_points, index):
+            cut_direction = _node(bar, "direction", placement="above")
+            cut_type = _node(cut_direction, "direction-type")
+            _node(cut_type, "words", point.caption())
         for event, accidental in zip(events, written_accidentals(events)):
             note = _node(bar, "note")
             if event.pitch == "R":

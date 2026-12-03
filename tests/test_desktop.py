@@ -90,3 +90,50 @@ class DesktopWorkflow(unittest.TestCase):
                 self.root.update()
                 self.assertTrue(window.headline.get())
                 window.window.destroy()
+
+    def test_cut_studio_preview_publish_and_reopen(self):
+        from scoreedition.ui.cut_report import CutStudio
+
+        self.work.expanded.set(True)
+        studio = CutStudio(self.work)
+        self.root.update()
+        # First ending only: the studio shows one cut bar and a playable route.
+        studio.entry.set("3:3:1=Desk cut")
+        studio.refresh()
+        self.root.update()
+        self.assertIn("11 of 12 bars played", studio.headline.get())
+        studio.adopt()
+        self.assertEqual(len(self.work.pending_cuts), 1)
+        # The main preview part now reflects the pending cut.
+        self.assertEqual(len(self.work.active_part().occurrences), 11)
+
+        def publish_dialog(parent, title, fields, parse):
+            return SimpleNamespace(result=parse({"Release name": "Flute cut edition"}))
+
+        with patch("scoreedition.ui.Fields", side_effect=publish_dialog):
+            self.work.publish()
+        self.assertEqual(self.work.pending_cuts, ())
+        release = self.work.project.releases[-1]
+        self.assertEqual(release.name, "Flute cut edition")
+        self.assertEqual(len(release.cuts), 1)
+        studio.window.destroy()
+
+        # Reopen the signed cut edition: it stays cut and immutable in the selector.
+        self.work.refresh(reset=True, keep=len(self.work.project.releases))
+        self.root.update()
+        signed = self.work.active_part()
+        self.assertEqual(len(signed.occurrences), 11)
+        self.assertTrue(signed.cut_points)
+
+    def test_cut_studio_rejects_unplayable_cut(self):
+        from scoreedition.ui.cut_report import CutStudio
+
+        self.work.expanded.set(True)
+        studio = CutStudio(self.work)
+        self.root.update()
+        studio.entry.set("4:4:2")  # second ending only: strands the repeat
+        studio.refresh()
+        self.root.update()
+        self.assertIsNone(studio.plan)
+        self.assertIn("not playable", studio.headline.get())
+        studio.window.destroy()

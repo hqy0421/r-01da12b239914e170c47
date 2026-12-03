@@ -82,6 +82,7 @@ def write_package(project, selection, destination):
                     "voice": release.voice,
                     "semitones": release.semitones,
                     "order": "performed" if release.expanded else "written",
+                    "cuts": [cut.range_text() for cut in release.cuts],
                     "files": inventory,
                 })
             archive.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8"))

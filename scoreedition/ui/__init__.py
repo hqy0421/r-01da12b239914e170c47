@@ -10,6 +10,7 @@ from .editorial_reports import RevisionComparison, SourceConcordance
 from .guide_report import RehearsalGuide
 from .part_reports import PartProofing, ReleaseLibrary
 from .route_report import RouteInspector
+from .cut_report import CutStudio
 from .balance_report import VoiceBalance
 from .audit_report import ProjectAuditWindow
 from .bundle_report import pick_bundle
@@ -57,6 +58,7 @@ class Workbench:
         self.view = tk.StringVar(value="Working revision")
         self.status = tk.StringVar()
         self.revision_text = tk.StringVar()
+        self.pending_cuts = ()
         self.cursor = 0
         root.title("ScoreEdition")
         root.geometry("1120x730")
@@ -97,6 +99,7 @@ class Workbench:
             ("Compare revisions…", RevisionComparison),
             ("Manuscript concordance…", SourceConcordance),
             ("Inspect performed route…", RouteInspector),
+            ("Performance cuts…", CutStudio),
             ("Ensemble coverage…", VoiceBalance),
             ("Audit project…", ProjectAuditWindow),
             ("Proof selected part…", PartProofing),
@@ -135,7 +138,8 @@ class Workbench:
         self.spin = ttk.Spinbox(top, from_=-24, to=24, textvariable=self.shift, width=4, command=self.redraw)
         self.spin.pack(side="left", padx=6)
         self.spin.bind("<Return>", lambda _: self.redraw())
-        self.expand_toggle = ttk.Checkbutton(top, text="Performed order", variable=self.expanded, command=self.redraw)
+        self.expand_toggle = ttk.Checkbutton(top, text="Performed order", variable=self.expanded,
+                                             command=self.toggle_expanded)
         self.expand_toggle.pack(side="left", padx=8)
         ttk.Button(top, text="Publish…", command=self.publish).pack(side="right")
 
@@ -192,8 +196,9 @@ class Workbench:
             shift = int(self.shift.get())
         except ValueError as exc:
             raise ValueError("Enter a whole number of semitones.") from exc
+        cuts = self.pending_cuts if self.expanded.get() else ()
         return edition.project_part(self.project, self.revision.id, self.voice.get(), shift,
-                                    self.expanded.get())
+                                    self.expanded.get(), cuts)
 
     def refresh(self, reset=False, keep=None):
         if keep is None:
@@ -216,9 +221,18 @@ class Workbench:
         self.revision_text.set(f"{revision.score.title}   ·   Revision {revision.id}")
         self.route = playback.performed(revision.score)
         self.route_beats = playback.beat_starts(self.route)
+        cut_ordinals = set()
+        try:
+            active = self.active_part()
+            if active.cuts:
+                from ..playback.cuts import plan_cuts
+                cut_ordinals = set(plan_cuts(revision.score, active.cuts).removed_ordinals)
+        except ValueError:
+            cut_ordinals = set()
         self.timeline.delete(0, "end")
         for occurrence in self.route:
-            self.timeline.insert("end", playback.describe(occurrence))
+            suffix = "   — cut" if occurrence.ordinal in cut_ordinals else ""
+            self.timeline.insert("end", playback.describe(occurrence) + suffix)
         self.move(absolute=0 if reset else min(self.cursor, len(self.route) - 1))
 
     def move(self, step=0, absolute=None):
@@ -234,6 +248,11 @@ class Workbench:
         if selected:
             self.cursor = selected[0]
             self.redraw(reveal=True)
+
+    def toggle_expanded(self):
+        if not self.expanded.get():
+            self.pending_cuts = ()
+        self.refresh(reset=True)
 
     def redraw(self, reveal=False):
         self.canvas.delete("all")
@@ -264,6 +283,9 @@ class Workbench:
                 if kind == "text":
                     self.canvas.create_text(sx, sy, text=extra[0], anchor="sw", fill="#263c46",
                                             font=("TkDefaultFont", max(6, round(9 * scale))))
+                elif kind == "cuttext":
+                    self.canvas.create_text(sx, sy, text=extra[0], anchor="sw", fill="#8a3b2e",
+                                            font=("TkDefaultFont", max(6, round(9 * scale)), "bold"))
                 elif kind == "line":
                     self.canvas.create_line(sx, sy, x + extra[0] * scale, y + extra[1] * scale,
                                             fill="#465159")
@@ -278,8 +300,9 @@ class Workbench:
         if reveal:
             self.canvas.yview_moveto(focus_y / bottom)
         seconds = float(self.route_beats[self.cursor] * 60 / self.revision.score.tempo)
+        badge = f"   ·   {len(part.cuts)} cut(s), {len(part.occurrences)} bars played" if part.cuts else ""
         self.status.set(f"{playback.describe(selected)}   ·   {seconds:.2f} s   ·   "
-                        f"{part.voice}   ·   {selected.measure.source}")
+                        f"{part.voice}   ·   {selected.measure.source}{badge}")
 
     def require_working(self):
         if self.active_release:
@@ -368,10 +391,11 @@ class Workbench:
         def apply(values):
             part = self.active_part()
             return edition.publish(self.project, part.revision.id, values["Release name"], part.voice,
-                                   part.semitones, part.expanded)
+                                   part.semitones, part.expanded, part.cuts)
 
         dialog = Fields(self.root, "Publish selected part", [("Release name", "")], apply)
         if dialog.result:
+            self.pending_cuts = ()
             self.replace_project(dialog.result, keep=len(dialog.result.releases))
 
     def export(self, printable):

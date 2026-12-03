@@ -101,7 +101,7 @@ class ReleaseLibrary(ReportWindow):
         self.query = search(subsection(self.filters), self.refresh, "Search releases")
         self.table = Grid(self.body, [
             ("Edition", 145), ("Voice", 110), ("Revision", 140), ("Order", 105), ("Shift", 65),
-            ("Bars", 65), ("Printed range", 102), ("Changed bars", 100),
+            ("Bars", 65), ("Cuts", 60), ("Printed range", 102), ("Changed bars", 100),
         ], on_pick=self.details)
         self.detail = detail_text(self.body, 4)
         self.action("Save inventory CSV…", self.export)
@@ -114,7 +114,7 @@ class ReleaseLibrary(ReportWindow):
                                latest_by_voice=self.latest.get())
         self.table.refresh(rows, lambda row: (
             row.release.name, row.voice, row.revision, "performed" if row.performed else "written",
-            f"{row.shift:+d}", row.measure_count, "–".join(row.print_range or ("—",)),
+            f"{row.shift:+d}", row.measure_count, row.cuts, "–".join(row.print_range or ("—",)),
             row.changed_measures if row.behind_working else 0,
         ))
         self.headline.set(f"{len(rows)} of {len(self.all_rows)} signed editions")
@@ -124,6 +124,9 @@ class ReleaseLibrary(ReportWindow):
         self.open.configure(state="normal" if row else "disabled")
         if row:
             summary = f"{row.title} · {row.sounding_beats} sounding quarter beats\nEditorial note: {row.note}"
+            if row.cuts:
+                spans = ", ".join(cut.range_text() for cut in row.release.cuts)
+                summary += f"\nPerformance cuts ({row.cuts}): {spans}"
         else:
             summary = ""
         show_detail(self.detail, summary)
